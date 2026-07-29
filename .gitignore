@@ -1,0 +1,6 @@
+.RData
+.Rhistory
+*.zip
+AGENTS.md
+.Rproj.user/*
+*.code-workspace

@@ -1,0 +1,255 @@
+---
+title: Estimación de población expuesta a ruido por tránsito vehicular en la conurbación Coquimbo–La Serena
+format: html
+---
+
+::: {.callout-note}
+Este informe fue generado con apoyo de inteligencia artificial bajo dirección humana general. Al momento de su generación, los contenidos no han sido revisados exhaustivamente por un analista humano.
+:::
+
+```{r}
+#| label: load-packages
+#| message: false
+
+library(tidyverse)
+library(sf)
+library(gt)
+```
+
+```{r}
+#| label: load-data
+
+# Cargar el espacio de trabajo previamente computado
+load(".RData")
+```
+
+# Introducción
+
+El ruido ambiental generado por el tránsito vehicular constituye uno de los principales factores de estrés ambiental en zonas urbanas. La Organización Mundial de la Salud (OMS) reconoce la exposición prolongada a niveles elevados de ruido como un factor de riesgo para la salud humana, asociado a trastornos del sueño, enfermedades cardiovasculares y deterioro de la calidad de vida.
+
+El Ministerio del Medio Ambiente de Chile (MMA), a través de su División de Ruido, Luz y Olores (DRLO), elabora mapas de ruido estratégicos para caracterizar la exposición de la población a distintas fuentes sonoras. El presente informe corresponde al análisis de exposición poblacional al ruido por tránsito vehicular en la conurbación Coquimbo–La Serena, estimado a partir de la metodología CNOSSOS-EU adaptada al contexto chileno.
+
+Se evaluaron cuatro indicadores acústicos normalizados:
+
+- **L~d~** (LP1): nivel de ruido diurno, periodo 07:00–22:00 h.
+- **L~e~** (LP2): nivel de ruido vespertino, periodo 22:00–23:00 h.
+- **L~n~** (LP3): nivel de ruido nocturno, periodo 23:00–07:00 h.
+- **L~den~** (LP4): nivel día-tarde-noche ponderado, que integra los tres periodos anteriores con una penalización de 5 dB para el periodo vespertino y 10 dB para el nocturno.
+
+El área de estudio comprende las comunas de Coquimbo y La Serena, en la Región de Coquimbo. En conjunto, albergan una población estimada de `r { format(round(sum(EDIFICIOS$VIV_POR_EDIF, na.rm = TRUE) * 3.1), big.mark = ".") }` habitantes distribuidos en aproximadamente `r { format(round(sum(EDIFICIOS$VIV_POR_EDIF, na.rm = TRUE)), big.mark = ".") }` viviendas.
+
+# Metodología
+
+El procedimiento de estimación de población expuesta sigue los lineamientos de laDirectiva Europea 2002/49/EC sobre Ruido Ambiental, adaptados a la realidad nacional. El flujo de trabajo se resume en los siguientes pasos:
+
+1. **Modelación de niveles acústicos en fachadas.** Se interpolan los niveles de presión sonora continua equivalente sobre las fachadas de los edificios, empleando el método CNOSSOS-EU. Para cada fachada se calculan los cuatro indicadores (LP1–LP4).
+
+2. **Categorización en bandas de 1 dB.** Los niveles continuos se discretizan en intervalos de 1 dB(A) desde 35 hasta 80 dB(A). Las fachadas se asignan a cada categoría según su nivel de exposición.
+
+3. **Ponderación por superficie de fachada y piso.** Para cada edificio se calcula la fracción de superficie de fachada expuesta a cada banda de ruido, estratificada por piso. Esto permite distribuir proporcionalmente las viviendas del edificio entre los diferentes niveles de exposición acústica.
+
+4. **Conversión a población expuesta.** Las viviendas asignadas a cada banda de ruido se transforman en población mediante un factor de 3,1 personas por vivienda (`factor_VIV_PERS`).
+
+5. **Agregación.** Los resultados se agregan a nivel de toda la conurbación y desagregados por comuna (Coquimbo y La Serena).
+
+Los análisis se realizaron con el software R (v4.5.1) utilizando los paquetes `sf`, `tidyverse`, `data.table` y `openxlsx`.
+
+# Datos
+
+## Fuentes de información
+
+Se utilizaron dos capas de información geográfica en formato GeoPackage, alojadas en la unidad de red del MMA:
+
+- **Fachadas con niveles de ruido** (`Coquimbo - La Serena - Facade.gpkg`): polígonos correspondientes a las fachadas de los edificios, con atributos LP1 a LP4 que representan los niveles acústicos simulados para cada indicador.
+- **Edificios con número de viviendas** (`Coquimbo - La Serena - EDIF_FIX_PERS_POR_EDIF.gpkg`): huellas de edificios con el campo `VIV_POR_EDIF` (viviendas por edificio) y la comuna de pertenencia.
+
+## Población total del estudio
+
+La población total considerada en el análisis asciende a `r { format(round(total_pob <- sum(EDIFICIOS$VIV_POR_EDIF, na.rm = TRUE) * 3.1), big.mark = ".") }` personas, distribuidas de la siguiente manera entre ambas comunas:
+
+```{r}
+#| label: tbl-comunas
+#| tbl-cap: Distribución de viviendas y población por comuna
+
+EDIFICIOS |>
+  st_drop_geometry() |>
+  group_by(COMUNA) |>
+  summarise(
+    Viviendas = round(sum(VIV_POR_EDIF, na.rm = TRUE)),
+    Población = round(Viviendas * 3.1)
+  ) |>
+  gt() |>
+  tab_header(
+    title = "Distribución de viviendas y población por comuna"
+  )
+```
+
+# Resultados
+
+## Exposición general por indicador
+
+A continuación se presentan los resultados de población expuesta para cada uno de los cuatro indicadores acústicos. Las figuras muestran la distribución porcentual de la población en bandas de 1 dB(A).
+
+```{r}
+#| label: fig-exposicion-combinada
+#| fig-cap: Distribución de población expuesta por nivel de ruido para los cuatro indicadores acústicos
+#| fig-height: 8
+#| fig-width: 10
+
+# Preparar datos combinados para visualización
+bind_rows(
+  Ld_MIT0_General |> rename(Nivel = Ld) |> mutate(Indicador = "Ld (diurno)"),
+  Le_MIT0_General |> rename(Nivel = Le) |> mutate(Indicador = "Le (vespertino)"),
+  Ln_MIT0_General |> rename(Nivel = Ln) |> mutate(Indicador = "Ln (nocturno)"),
+  Lden_MIT0_General |> rename(Nivel = Lden) |> mutate(Indicador = "Lden (ponderado)")
+) |>
+  # Extraer el valor numérico inferior del intervalo para ordenar
+  mutate(
+    Nivel_num = as.numeric(str_extract(as.character(Nivel), "\\d+\\.?\\d*")),
+    Población = VIV_POR_EDIF * 3.1
+  ) |>
+  ggplot(aes(x = Nivel_num, y = Población / 1e3)) +
+  geom_col(fill = "#2c7fb8", width = 0.9) +
+  facet_wrap(~ Indicador, ncol = 2, scales = "free_x") +
+  labs(
+    x = "Nivel de ruido [dB(A)]",
+    y = "Población expuesta (miles)"
+  ) +
+  theme_light() +
+  theme(
+    panel.grid.minor = element_blank(),
+    strip.background = element_rect(fill = "#2c3e50"),
+    strip.text = element_text(color = "white", face = "bold")
+  )
+```
+
+La figura revela patrones diferenciados entre los indicadores:
+
+- **L~d~** (diurno) y **L~e~** (vespertino) presentan distribuciones muy similares, con máximos de exposición cercanos a 50 dB(A). Esto es esperable dado que los periodos diurno y vespertino comparten características de actividad similares.
+- **L~n~** (nocturno) muestra una mayor proporción de población expuesta a niveles inferiores a 40 dB(A), concentrando el máximo relativo en la banda inferior a 35 dB(A). No obstante, una fracción importante de la población se expone a niveles entre 40 y 60 dB(A) durante la noche.
+- **L~den~** (ponderado) desplaza la distribución hacia niveles más altos, con un máximo cercano a 52 dB(A), como consecuencia de las penalizaciones aplicadas a los periodos vespertino y nocturno.
+
+### Población expuesta a niveles relevantes
+
+Las tablas siguientes resumen la exposición para cada indicador en las bandas de mayor concentración poblacional.
+
+```{r}
+#| label: tbl-ld-resumen
+#| tbl-cap: Población expuesta por bandas de nivel — Ld (diurno)
+
+Ld_MIT0_General |>
+  mutate(
+    `Nivel [dB(A)]` = as.character(Ld),
+    `Población` = round(VIV_POR_EDIF * 3.1),
+    `%` = P
+  ) |>
+  select(`Nivel [dB(A)]`, `Población`, `%`) |>
+  gt()
+```
+
+```{r}
+#| label: tbl-le-resumen
+#| tbl-cap: Población expuesta por bandas de nivel — Le (vespertino)
+
+Le_MIT0_General |>
+  mutate(
+    `Nivel [dB(A)]` = as.character(Le),
+    `Población` = round(VIV_POR_EDIF * 3.1),
+    `%` = P
+  ) |>
+  select(`Nivel [dB(A)]`, `Población`, `%`) |>
+  gt()
+```
+
+```{r}
+#| label: tbl-ln-resumen
+#| tbl-cap: Población expuesta por bandas de nivel — Ln (nocturno)
+
+Ln_MIT0_General |>
+  mutate(
+    `Nivel [dB(A)]` = as.character(Ln),
+    `Población` = round(VIV_POR_EDIF * 3.1),
+    `%` = P
+  ) |>
+  select(`Nivel [dB(A)]`, `Población`, `%`) |>
+  gt()
+```
+
+```{r}
+#| label: tbl-lden-resumen
+#| tbl-cap: Población expuesta por bandas de nivel — Lden (ponderado)
+
+Lden_MIT0_General |>
+  mutate(
+    `Nivel [dB(A)]` = as.character(Lden),
+    `Población` = round(VIV_POR_EDIF * 3.1),
+    `%` = P
+  ) |>
+  select(`Nivel [dB(A)]`, `Población`, `%`) |>
+  gt()
+```
+
+## Exposición por comuna
+
+La desagregación por comuna permite identificar diferencias territoriales en los perfiles de exposición. La Serena concentra una población ligeramente mayor que Coquimbo en el área de estudio, y ambas comunas presentan distribuciones similares aunque con matices.
+
+```{r}
+#| label: fig-exposicion-comuna
+#| fig-cap: Comparación de exposición por comuna para cada indicador acústico
+#| fig-height: 9
+#| fig-width: 12
+
+# Preparar datos comunales en formato largo
+bind_rows(
+  Ld_MIT0_Comuna |>
+    pivot_longer(-COMUNA, names_to = "Nivel", values_to = "VIV_POR_EDIF") |>
+    mutate(Indicador = "Ld (diurno)"),
+  Le_MIT0_Comuna |>
+    pivot_longer(-COMUNA, names_to = "Nivel", values_to = "VIV_POR_EDIF") |>
+    mutate(Indicador = "Le (vespertino)"),
+  Ln_MIT0_Comuna |>
+    pivot_longer(-COMUNA, names_to = "Nivel", values_to = "VIV_POR_EDIF") |>
+    mutate(Indicador = "Ln (nocturno)"),
+  Lden_MIT0_Comuna |>
+    pivot_longer(-COMUNA, names_to = "Nivel", values_to = "VIV_POR_EDIF") |>
+    mutate(Indicador = "Lden (ponderado)")
+) |>
+  mutate(
+    Nivel_num = as.numeric(str_extract(Nivel, "\\d+\\.?\\d*")),
+    Población = VIV_POR_EDIF * 3.1
+  ) |>
+  filter(!is.na(Nivel_num)) |>
+  ggplot(aes(x = Nivel_num, y = Población / 1e3, fill = COMUNA)) +
+  geom_col(position = "dodge", width = 0.8) +
+  facet_wrap(~ Indicador, ncol = 2, scales = "free_x") +
+  scale_fill_manual(values = c("COQUIMBO" = "#e67e22", "LA SERENA" = "#2980b9")) +
+  labs(
+    x = "Nivel de ruido [dB(A)]",
+    y = "Población expuesta (miles)",
+    fill = "Comuna"
+  ) +
+  theme_light() +
+  theme(
+    panel.grid.minor = element_blank(),
+    strip.background = element_rect(fill = "#2c3e50"),
+    strip.text = element_text(color = "white", face = "bold"),
+    legend.position = "bottom"
+  )
+```
+
+En términos generales, ambas comunas presentan perfiles de exposición similares para cada indicador, reflejando una estructura urbana y de tránsito comparable. La mayor población de La Serena se traduce en valores absolutos más altos en casi todas las bandas, aunque las proporciones relativas son consistentes entre ambas comunas.
+
+# Discusión
+
+Los resultados presentados constituyen una primera aproximación cuantitativa a la exposición de la población de Coquimbo–La Serena al ruido por tránsito vehicular. Entre los hallazgos principales se destaca que una fracción importante de la población se expone a niveles entre 45 y 65 dB(A) durante el periodo diurno, mientras que en el periodo nocturno la exposición se concentra en rangos más bajos, aunque persiste un porcentaje no despreciable de personas expuestas a niveles sobre 45 dB(A), umbral a partir del cual la OMS señala posibles efectos adversos sobre el sueño.
+
+Es importante considerar las siguientes limitaciones del estudio:
+
+- **Los niveles de ruido en fachada provienen de un modelo de simulación acústica** y no de mediciones directas. Si bien el modelo sigue estándares internacionales (CNOSSOS-EU), existe incertidumbre asociada a los datos de entrada (flujos vehiculares, velocidades, composición del parque automotor, condiciones de propagación).
+- **La asignación de población se realiza por distribución proporcional de la superficie de fachada**, asumiendo que todas las habitaciones de una vivienda tienen igual probabilidad de exponerse al nivel de ruido de la fachada más expuesta. Esto puede sobreestimar la exposición real de las personas al interior de sus viviendas.
+- **El factor de 3,1 personas por vivienda** corresponde a un promedio nacional que puede no reflejar con exactitud la realidad local de Coquimbo–La Serena.
+- **El análisis no considera medidas de mitigación** como fachadas con aislamiento acústico, barreras acústicas u otras intervenciones que podrían reducir la exposición real de la población.
+- **No se incluyen otras fuentes de ruido ambiental** (industrial, ferroviario, recreativo) que pueden contribuir a la exposición total.
+
+Como proyección, estos resultados pueden servir de línea base para la elaboración de planes de acción contra el ruido, la priorización de zonas críticas para intervención y la evaluación de escenarios futuros asociados a cambios en la movilidad urbana.
+</REPORT>
