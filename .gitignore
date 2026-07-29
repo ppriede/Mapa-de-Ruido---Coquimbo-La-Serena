@@ -2,5 +2,7 @@
 .Rhistory
 *.zip
 AGENTS.md
-.Rproj.user/*
+/.Rproj.user/
 *.code-workspace
+/.quarto/
+**/*.quarto_ipynb
